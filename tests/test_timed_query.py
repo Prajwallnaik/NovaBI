@@ -2,10 +2,9 @@ import time
 import sys
 import pandas as pd
 from fastapi.testclient import TestClient
+from main import app, session_store
 
 t_start = time.time()
-
-from api import app, _sessions
 client = TestClient(app)
 
 df = pd.DataFrame({
@@ -17,11 +16,11 @@ df = pd.DataFrame({
 })
 
 session_id = "test-session-id"
-_sessions[session_id] = {
+session_store.set(session_id, {
     "df": df,
     "schema_context": "Columns: Year, Location, Casualties, Cause, Weather",
     "filename": "test_dataset.csv"
-}
+})
 
 print("Sending request to /api/query...")
 t0 = time.time()

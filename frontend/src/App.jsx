@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Menu, Download, Plus, ArrowDown, Loader, ChevronDown } from 'lucide-react';
+import { Menu, Download, Plus, ArrowDown, Loader, ChevronDown, LayoutDashboard, MessageSquare } from 'lucide-react';
 import { triggerHaptic } from './utils/haptics';
 
 import Sidebar from './components/Sidebar';
@@ -8,6 +8,7 @@ import ResultCard from './components/ResultCard';
 import HeroSection, { QueryBar } from './components/HeroSection';
 import InsightPanel from './components/InsightPanel';
 import ProjectsPage from './components/ProjectsPage';
+import DashboardView from './components/DashboardView';
 import SkeletonLoader from './components/ui/SkeletonLoader';
 import Tooltip from './components/ui/Tooltip';
 import logoUrl from './assets/logo.png';
@@ -15,17 +16,41 @@ import logoUrl from './assets/logo.png';
 const API_BASE = '';
 
 export default function App() {
-  // Core state
-  const [session, setSession] = useState(null);
-  const [currentView, setCurrentView] = useState('chat'); // 'chat' | 'projects'
+  // Helper to retrieve active chat from localStorage on initial render
+  const getInitialActiveChat = () => {
+    try {
+      const activeId = localStorage.getItem('dopeness_active_chat_id');
+      const local = localStorage.getItem('dopeness_saved_chats');
+      const parsed = local ? JSON.parse(local) : [];
+      if (activeId) {
+        const found = parsed.find((c) => c.id === activeId);
+        if (found) return found;
+      }
+      return parsed.length > 0 ? parsed[0] : null;
+    } catch (e) {
+      return null;
+    }
+  };
+
+  const initialChat = getInitialActiveChat();
+
+  // Core state hydrated from persistent active chat
+  const [session, setSession] = useState(() => initialChat?.session || null);
+  const [currentView, setCurrentView] = useState(() => {
+    if (initialChat?.currentView) return initialChat.currentView;
+    if (initialChat?.dashboardData && (!initialChat.history || initialChat.history.length === 0)) return 'dashboard';
+    return 'chat';
+  });
   const [viewingProject, setViewingProject] = useState(null); // tracks which project detail is open
-  const [history, setHistory] = useState([]);
+  const [history, setHistory] = useState(() => initialChat?.history || []);
   const [query, setQuery] = useState('');
   const [pendingQuery, setPendingQuery] = useState('');
   const [isTemporary, setIsTemporary] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [dashboardData, setDashboardData] = useState(() => initialChat?.dashboardData || null);
+  const [dashboardLoading, setDashboardLoading] = useState(false);
 
-  // Saved chats (ChatGPT style history)
+  // Saved chats (history persisted in localStorage)
   const [savedChats, setSavedChats] = useState(() => {
     try {
       const local = localStorage.getItem('dopeness_saved_chats');
@@ -34,7 +59,18 @@ export default function App() {
       return [];
     }
   });
-  const [currentChatId, setCurrentChatId] = useState(null);
+  const [currentChatId, setCurrentChatId] = useState(() => initialChat?.id || null);
+
+  // Sync active chat ID to localStorage
+  useEffect(() => {
+    try {
+      if (currentChatId) {
+        localStorage.setItem('dopeness_active_chat_id', currentChatId);
+      } else {
+        localStorage.removeItem('dopeness_active_chat_id');
+      }
+    } catch (e) {}
+  }, [currentChatId]);
 
   // Sync savedChats to localStorage
   useEffect(() => {
@@ -45,9 +81,9 @@ export default function App() {
     }
   }, [savedChats]);
 
-  // Auto-sync active conversation to savedChats (ChatGPT style title & ordering)
+  // Auto-sync active conversation & dashboard to savedChats
   useEffect(() => {
-    if (!session && history.length === 0) return;
+    if (!session && history.length === 0 && !dashboardData) return;
     if (isTemporary) return;
 
     let chatId = currentChatId;
@@ -59,16 +95,16 @@ export default function App() {
     setSavedChats((prev) => {
       const existing = prev.find((c) => c.id === chatId);
 
-      // ChatGPT style title logic: user prompt title > CSV title
+      // Title logic: user prompt title > CSV title
       let title = existing?.customTitle;
       if (!title) {
         const firstQuery = history[0]?.query;
         if (firstQuery) {
           title = firstQuery.length > 32 ? `${firstQuery.slice(0, 32)}...` : firstQuery;
         } else if (session?.filename) {
-          title = `Analysis: ${session.filename}`;
+          title = session.filename.replace(/\.csv$/i, '');
         } else {
-          title = 'New Chat';
+          title = 'Analysis';
         }
       }
 
@@ -77,8 +113,10 @@ export default function App() {
         title,
         customTitle: existing?.customTitle || null,
         isPinned: existing?.isPinned || false,
-        session,
-        history,
+        session: session || existing?.session || null,
+        history: history || existing?.history || [],
+        dashboardData: dashboardData || existing?.dashboardData || null,
+        currentView: currentView || existing?.currentView || 'chat',
         createdAt: existing?.createdAt || Date.now(),
         updatedAt: Date.now(),
       };
@@ -92,14 +130,14 @@ export default function App() {
         newChats = [updatedChat, ...prev];
       }
 
-      // Sort pinned chats first, then newest activity (ChatGPT style)
+      // Sort pinned chats first, then newest activity
       return newChats.sort((a, b) => {
         if (a.isPinned && !b.isPinned) return -1;
         if (!a.isPinned && b.isPinned) return 1;
         return b.updatedAt - a.updatedAt;
       });
     });
-  }, [session, history]);
+  }, [session, history, dashboardData, currentView]);
 
   // Upload state
   const [uploading, setUploading] = useState(false);
@@ -188,6 +226,53 @@ export default function App() {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [history, loading]);
 
+  const generateDashboard = async (targetSession) => {
+    const active = targetSession || session;
+    if (!active?.sessionId) return;
+
+    setDashboardLoading(true);
+    setCurrentView('dashboard');
+
+    try {
+      const formData = new FormData();
+      formData.append('session_id', active.sessionId);
+
+      const res = await fetch(`${API_BASE}/api/dashboard`, {
+        method: 'POST',
+        body: formData,
+      });
+
+      const text = await res.text();
+      let data = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch (e) {
+        console.error("Failed to parse dashboard response:", text);
+      }
+
+      if (!res.ok) {
+        throw new Error(data.detail || `Dashboard generation failed (Status: ${res.status})`);
+      }
+
+      setDashboardData(data);
+      if (currentChatId) {
+        setSavedChats((prev) =>
+          prev.map((c) =>
+            c.id === currentChatId
+              ? { ...c, dashboardData: data, session: active, currentView: 'dashboard', updatedAt: Date.now() }
+              : c
+          )
+        );
+      }
+      triggerHaptic('success');
+    } catch (err) {
+      console.error("Dashboard generation error:", err);
+      triggerHaptic('error');
+    } finally {
+      setDashboardLoading(false);
+    }
+  };
+
   const handleFile = async (file) => {
     if (!file || !file.name.endsWith('.csv')) {
       setUploadError('Only CSV files are accepted.');
@@ -206,12 +291,17 @@ export default function App() {
         body: formData,
       });
 
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.detail || 'Upload failed');
+      const text = await res.text();
+      let data = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch (e) {
+        console.error("Failed to parse response JSON:", text);
       }
 
-      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || `Upload failed (Status: ${res.status})`);
+      }
       triggerHaptic('success');
 
       // Reuse current chat if it's empty (e.g. created by project query), else start fresh
@@ -221,7 +311,7 @@ export default function App() {
       }
       setCurrentChatId(targetChatId);
       setHistory([]);
-      setSession({
+      const newSession = {
         sessionId: data.session_id,
         filename: data.filename,
         rows: data.rows,
@@ -229,8 +319,12 @@ export default function App() {
         columnNames: data.column_names,
         columnTypes: data.column_types,
         schemaContext: data.schema_context,
-      });
+      };
+      setSession(newSession);
       setSidebarOpen(true);
+
+      // Automatically generate the interactive BI dashboard!
+      generateDashboard(newSession);
       
       if (currentView === 'projects' && viewingProject) {
         try {
@@ -285,12 +379,17 @@ export default function App() {
         body: formData,
       });
 
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.detail || 'Query failed');
+      const text = await res.text();
+      let data = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch (e) {
+        console.error("Failed to parse response JSON:", text);
       }
 
-      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || `Query failed (Status: ${res.status})`);
+      }
       triggerHaptic('success');
 
       setHistory((prev) => [
@@ -386,12 +485,17 @@ export default function App() {
         body: formData,
       });
 
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.detail || 'Query failed');
+      const text = await res.text();
+      let data = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch (e) {
+        console.error("Failed to parse response JSON:", text);
       }
 
-      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || `Query failed (Status: ${res.status})`);
+      }
       triggerHaptic('success');
 
       // 2. Replace entry with new execution result, chart/table, code, & insights
@@ -496,7 +600,12 @@ export default function App() {
     setPendingQuery('');
     setIsTemporary(false);
     setInsightOpen(false);
-    setCurrentChatId(`chat_${Date.now()}`);
+    setDashboardData(null);
+    setDashboardLoading(false);
+    setCurrentChatId(null);
+    try {
+      localStorage.removeItem('dopeness_active_chat_id');
+    } catch (e) {}
     setCurrentView('chat');
     setLoading(false);
     setUploading(false);
@@ -510,7 +619,12 @@ export default function App() {
     triggerHaptic('medium');
     setSession(null);
     setHistory([]);
+    setDashboardData(null);
+    setDashboardLoading(false);
     setCurrentChatId(null);
+    try {
+      localStorage.removeItem('dopeness_active_chat_id');
+    } catch (e) {}
     setQuery('');
     setPendingQuery('');
     setLoading(false);
@@ -528,13 +642,23 @@ export default function App() {
     if (chat) {
       // Prevent the auto-submit effect from re-running saved queries
       skipAutoSubmitRef.current = true;
-      setSession(chat.session);
-      setHistory(chat.history);
+      setSession(chat.session || null);
+      setHistory(chat.history || []);
+      setDashboardData(chat.dashboardData || null);
       setCurrentChatId(id);
+      try {
+        localStorage.setItem('dopeness_active_chat_id', id);
+      } catch (e) {}
       setIsTemporary(false);
       setQuery('');
       setPendingQuery('');
-      setCurrentView('chat');
+      
+      // If user was on dashboard, or if this chat has dashboard data with no chat history, show dashboard
+      if (chat.currentView === 'dashboard' || (chat.dashboardData && (!chat.history || chat.history.length === 0))) {
+        setCurrentView('dashboard');
+      } else {
+        setCurrentView('chat');
+      }
     }
   };
 
@@ -591,8 +715,17 @@ export default function App() {
         queryHistory={history}
         onHistoryItemClick={handleHistoryItemClick}
         currentView={currentView}
+        dashboardData={dashboardData}
         onOpenProjects={() => setCurrentView('projects')}
         onOpenChats={() => setCurrentView('chat')}
+        onOpenDashboard={() => {
+          if (session || dashboardData) {
+            setCurrentView('dashboard');
+            if (!dashboardData && !dashboardLoading && session) {
+              generateDashboard(session);
+            }
+          }
+        }}
       />
 
       {/* Main Content Area */}
@@ -619,6 +752,29 @@ export default function App() {
               <AnimatePresence mode="wait">
               {(() => {
                 // Context-aware breadcrumb
+                if (currentView === 'dashboard') {
+                  return (
+                    <motion.div 
+                      key="dashboard-view-crumb"
+                      className="flex items-center gap-2"
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: 10 }}
+                      transition={{ duration: 0.2, ease: 'easeOut' }}
+                    >
+                      <span className="font-semibold text-[#1F1F1F] tracking-wide">Executive Dashboard</span>
+                      {session?.filename && (
+                        <>
+                          <span className="text-[#D0C7BA]">/</span>
+                          <span className="font-normal text-[#7C6B5D] text-xs bg-[#FAF8F5] border border-[#E9E2D7] px-2 py-0.5 rounded-md truncate max-w-[200px]">
+                            {session.filename}
+                          </span>
+                        </>
+                      )}
+                    </motion.div>
+                  );
+                }
+
                 if (currentView === 'projects') {
                   if (viewingProject) {
                     return (
@@ -727,6 +883,43 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2.5">
+            {/* View Switcher: Dashboard <-> Chat */}
+            {(session || dashboardData) && (
+              <div className="flex items-center bg-[#F2ECE3] p-1 rounded-xl gap-0.5">
+                <button
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setCurrentView('dashboard');
+                    if (!dashboardData && !dashboardLoading) {
+                      generateDashboard(session);
+                    }
+                  }}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    currentView === 'dashboard'
+                      ? 'bg-white text-[#1F1F1F] shadow-2xs'
+                      : 'text-[#68625B] hover:text-[#1F1F1F]'
+                  }`}
+                >
+                  <LayoutDashboard size={13} />
+                  <span>Dashboard</span>
+                </button>
+                <button
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setCurrentView('chat');
+                  }}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    currentView === 'chat'
+                      ? 'bg-white text-[#1F1F1F] shadow-2xs'
+                      : 'text-[#68625B] hover:text-[#1F1F1F]'
+                  }`}
+                >
+                  <MessageSquare size={13} />
+                  <span>Chat</span>
+                </button>
+              </div>
+            )}
+
             {/* Export Word Button */}
             {(session || history.length > 0) && (
               <Tooltip content={history.length === 0 ? "Ask at least one query to export report" : "Export analysis report as Word document"} position="bottom-end">
@@ -791,6 +984,29 @@ export default function App() {
                 // Submit the query immediately
                 submitQuery(queryText, inheritedSession);
               }} />
+            ) : currentView === 'dashboard' ? (
+              <motion.div
+                key="dashboard"
+                className="flex-1 flex flex-col overflow-hidden"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.15 }}
+              >
+                <DashboardView
+                  dashboardData={dashboardData}
+                  loading={dashboardLoading}
+                  session={session}
+                  onAskQuestion={(customQ) => {
+                    setCurrentView('chat');
+                    if (customQ) {
+                      setQuery(customQ);
+                      setTimeout(() => submitQuery(customQ), 150);
+                    }
+                  }}
+                  onRefresh={() => generateDashboard(session)}
+                />
+              </motion.div>
             ) : (
               <motion.div
                 key="workspace"
@@ -881,7 +1097,7 @@ export default function App() {
                               triggerHaptic('light');
                               chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
                             }}
-                            className="w-9 h-9 rounded-full bg-[#333333] text-white flex items-center justify-center shadow-lg hover:bg-[#1F1F1F] transition-colors cursor-pointer border border-[#444444]"
+                            className="w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-all duration-300 bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 shadow-[0_8px_32px_0_rgba(0,0,0,0.3)] text-black"
                           >
                             <ArrowDown size={16} strokeWidth={2.5} />
                           </button>

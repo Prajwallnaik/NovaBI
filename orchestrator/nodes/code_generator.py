@@ -56,7 +56,8 @@ def run(state: AnalysisState) -> dict:
     prompt = prompt.replace("{schema_context}", state["schema_context"])
     prompt = prompt.replace("{analysis_plan}", state["analysis_plan"])
     prompt = prompt.replace("{output_type}", state["output_type"])
-    prompt = prompt.replace("{user_query}", state["user_query"])
+    query_to_use = state.get("refined_query") or state.get("user_query", "")
+    prompt = prompt.replace("{user_query}", query_to_use)
     prompt = prompt.replace("{code_type}", code_type)
 
     if code_type == "sql":

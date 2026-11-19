@@ -35,6 +35,7 @@ export default function ProjectsPage({ onSelectChat, onViewingProjectChange, vie
   const [editProjectGoal, setEditProjectGoal] = useState('');
   
   const [, setTimeTrigger] = useState(Date.now());
+  const [deleteConfirmId, setDeleteConfirmId] = useState(null);
 
   // Update times dynamically
   useEffect(() => {
@@ -308,12 +309,12 @@ export default function ProjectsPage({ onSelectChat, onViewingProjectChange, vie
                             </button>
                             <button 
                               onClick={() => {
-                                setProjects(prev => prev.filter(p => p.id !== project.id));
+                                setDeleteConfirmId(project.id);
                                 setActiveMenuId(null);
                               }}
-                              className="flex items-center gap-3 px-3.5 py-2 text-[14px] text-[#C4342D] hover:bg-[#FEF2F2] transition-colors cursor-pointer"
+                              className="flex items-center gap-3 py-2 px-2 mx-1.5 text-[14px] text-[#C4342D] hover:bg-[#D93025] hover:text-white rounded-lg transition-all duration-150 cursor-pointer group/delete"
                             >
-                              <Trash2 size={16} className="text-[#C4342D]" />
+                              <Trash2 size={16} className="text-[#C4342D] group-hover/delete:text-white transition-colors duration-150" />
                               <span>Delete</span>
                             </button>
                           </motion.div>
@@ -499,6 +500,48 @@ export default function ProjectsPage({ onSelectChat, onViewingProjectChange, vie
               </div>
             </motion.div>
           </div>
+        )}
+      </AnimatePresence>
+
+      {/* Delete Confirmation Modal */}
+      <AnimatePresence>
+        {deleteConfirmId && (
+          <>
+            <motion.div
+              className="fixed inset-0 bg-black/40 z-[2000]"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setDeleteConfirmId(null)}
+            />
+            <motion.div
+              className="fixed z-[2001] top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[400px] bg-white rounded-2xl shadow-[0_16px_70px_rgba(0,0,0,0.15)] p-6"
+              initial={{ opacity: 0, scale: 0.95, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 10 }}
+              transition={{ duration: 0.15 }}
+            >
+              <h3 className="text-[16px] font-semibold text-[#1a1a1a] mb-1">Delete project</h3>
+              <p className="text-[14px] text-[#6b6b6b] mb-6">Are you sure you want to delete this project?</p>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  onClick={() => setDeleteConfirmId(null)}
+                  className="px-4 py-2 text-[14px] font-medium text-[#1a1a1a] hover:bg-[#F2F2F2] rounded-lg transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
+                    setProjects(prev => prev.filter(p => p.id !== deleteConfirmId));
+                    setDeleteConfirmId(null);
+                  }}
+                  className="px-4 py-2 text-[14px] font-medium text-white bg-[#D93025] hover:bg-[#C12B20] rounded-lg transition-colors cursor-pointer"
+                >
+                  Delete
+                </button>
+              </div>
+            </motion.div>
+          </>
         )}
       </AnimatePresence>
     </>

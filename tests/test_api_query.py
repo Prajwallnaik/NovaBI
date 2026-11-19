@@ -2,11 +2,10 @@ import sys
 import pandas as pd
 from fastapi.testclient import TestClient
 
-# Import the FastAPI app from api.py
 try:
-    from api import app, _sessions
+    from main import app, session_store
 except Exception as e:
-    print(f"Error importing api: {e}")
+    print(f"Error importing main app: {e}")
     sys.exit(1)
 
 # Create a test client
@@ -23,11 +22,11 @@ df = pd.DataFrame({
 
 # 2. Mock a session
 session_id = "test-session-id"
-_sessions[session_id] = {
+session_store.set(session_id, {
     "df": df,
     "schema_context": "Columns: Year, Location, Casualties, Cause, Weather",
     "filename": "test_dataset.csv"
-}
+})
 
 # 3. Call /api/query
 print("Sending request to /api/query...")

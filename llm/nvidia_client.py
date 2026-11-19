@@ -17,9 +17,9 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 # ── Model configuration ─────────────────────────────────────────────────────
-PRIMARY_MODEL = "meta/llama-3.1-8b-instruct"
-SECONDARY_MODEL = "meta/llama-3.3-70b-instruct"
-FALLBACK_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
+PRIMARY_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
+SECONDARY_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
+FALLBACK_MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
 
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 

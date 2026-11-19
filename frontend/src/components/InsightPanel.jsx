@@ -2,6 +2,7 @@ import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Lightbulb, Copy, Check, FileCode, RotateCcw, AlertTriangle } from 'lucide-react';
 import { useState } from 'react';
+import MarkdownRenderer from './MarkdownRenderer';
 
 /**
  * AI Insight Panel — right-side collapsible panel showing analysis results.
@@ -93,7 +94,7 @@ export default function InsightPanel({ isOpen, onClose, entry }) {
                     </button>
                   </div>
                   <div className="glass-card rounded-xl p-4 border-l-2 border-brand/40">
-                    <p className="text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap">{insight_text}</p>
+                    <MarkdownRenderer content={insight_text} className="text-xs text-zinc-300 leading-relaxed [&_h2]:text-sm [&_h2]:text-zinc-200 [&_h3]:text-xs [&_h3]:text-zinc-200 [&_p]:text-xs [&_p]:text-zinc-300 [&_li]:text-xs [&_li]:text-zinc-300 [&_strong]:text-zinc-100 [&_blockquote]:bg-zinc-800/50 [&_blockquote]:border-l-zinc-500 [&_hr]:border-zinc-700" />
                   </div>
                 </div>
               )}

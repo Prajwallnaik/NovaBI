@@ -6,12 +6,12 @@ import Tooltip from './ui/Tooltip';
 import logoUrl from '../assets/logo.png';
 
 const SUGGESTIONS = [
-  'Show me the top 10 rows',
-  'What are the summary statistics?',
-  'Plot the distribution of values',
-  'Find correlations between columns',
-  'Show missing value counts',
-  'What is the average of each numeric column?',
+  'Generate an executive summary of key metrics',
+  'What are the strongest trends and forecasts?',
+  'Detect statistical anomalies and outliers',
+  'Profile data cleaning and health metrics',
+  'Analyze customer sentiment and text insights',
+  'Rank top performers by revenue and volume',
 ];
 
 /**

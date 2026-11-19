@@ -41,7 +41,7 @@ _SAFE_METHODS = {
     "median", "merge", "min", "melt", "mode", "nlargest", "nsmallest", "notna",
     "nunique", "pct_change", "pivot", "pivot_table", "rank", "rename", "rename_axis",
     "reset_index", "round", "size", "sort_index", "sort_values", "std", "sum", "tail",
-    "to_frame", "value_counts", "var", "update_layout",
+    "to_frame", "value_counts", "var", "update_layout", "update_traces", "copy",
 }
 _SAFE_ATTRIBUTES = _SAFE_METHODS | {
     "columns", "dt", "dtypes", "iloc", "index", "loc", "shape", "str", "T", "values",
@@ -81,9 +81,9 @@ class _AnalysisValidator(ast.NodeVisitor):
         self.assigned.add(target)
 
     def visit_Expr(self, node: ast.Expr) -> None:
-        # Plotly layout updates are the only permitted side-effect statement.
+        # Plotly layout/trace updates are the only permitted side-effect statements.
         if not isinstance(node.value, ast.Call):
-            self._reject("Only assignments and Plotly update_layout calls are allowed.")
+            self._reject("Only assignments and Plotly update_layout/update_traces calls are allowed.")
         self.visit(node.value)
 
     def visit_Name(self, node: ast.Name) -> None:
@@ -104,6 +104,8 @@ class _AnalysisValidator(ast.NodeVisitor):
             if func.attr not in _SAFE_MODULE_CALLS[func.value.id]:
                 self._reject(f"Function '{func.value.id}.{func.attr}' is not permitted.")
         else:
+            if func.attr == "show":
+                self._reject("Do not call show(). The system will automatically render the result.")
             if func.attr not in _SAFE_METHODS:
                 self._reject(f"Method '{func.attr}' is not permitted.")
             if func.attr == "update_layout" and not isinstance(func.value, ast.Name):

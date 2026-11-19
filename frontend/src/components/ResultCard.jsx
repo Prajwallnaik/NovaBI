@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import DataTable from './DataTable';
 import PlotlyChart from './PlotlyChart';
+import MarkdownRenderer from './MarkdownRenderer';
 import SkeletonLoader from './ui/SkeletonLoader';
 import Tooltip from './ui/Tooltip';
 import { triggerHaptic } from '../utils/haptics';
@@ -86,6 +87,19 @@ export default function ResultCard({ entry, index, onViewInsight, onEditSubmit, 
 
     return null;
   };
+
+  // Detect if the user explicitly asked to see the code
+  const userWantsCode = (() => {
+    if (!query) return false;
+    const q = query.toLowerCase();
+    const codeKeywords = [
+      'code', 'python', 'script', 'sql', 'syntax', 'show me the code',
+      'show code', 'give me the code', 'display code', 'source code',
+      'pandas code', 'write code', 'generate code', 'print code',
+      'give code', 'see the code', 'view code', 'share code',
+    ];
+    return codeKeywords.some(kw => q.includes(kw));
+  })();
 
   return (
     <motion.div
@@ -234,16 +248,14 @@ export default function ResultCard({ entry, index, onViewInsight, onEditSubmit, 
           <>
             {/* Insight Text */}
             {insight_text && (
-              <p className="text-[15px] text-[#1F1F1F] leading-relaxed px-1">
-                {insight_text}
-              </p>
+              <MarkdownRenderer content={insight_text} className="px-1" />
             )}
 
             {/* Dynamic Result */}
             {renderResult()}
 
-            {/* Code Section */}
-            {generated_code && (
+            {/* Code Section — only when user explicitly asked for it */}
+            {generated_code && userWantsCode && (
               <div className="border border-gray-200 rounded-xl bg-white shadow-sm mb-2">
                 <div className="flex items-center justify-between px-4 py-3">
                   <span className="text-sm font-medium text-gray-400">{code_type === 'sql' ? 'sql' : 'python'}</span>

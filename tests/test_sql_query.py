@@ -1,7 +1,7 @@
 import time
 import pandas as pd
 from fastapi.testclient import TestClient
-from api import app, _sessions
+from main import app, session_store
 
 client = TestClient(app)
 
@@ -12,11 +12,11 @@ df = pd.DataFrame({
 })
 
 session_id = "test-sql-session"
-_sessions[session_id] = {
+session_store.set(session_id, {
     "df": df,
     "schema_context": "Columns: Region, Sales, Country",
     "filename": "sales.csv"
-}
+})
 
 query = "use SQL to retrieve the top performing region in sales"
 

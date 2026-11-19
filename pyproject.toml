@@ -1,0 +1,18 @@
+[project]
+name = "msme"
+version = "0.1.0"
+description = "MSME Multi-Agent Business Insights System"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "fastapi[standard]",
+    "kaleido>=1.3.0",
+    "langchain-core",
+    "langgraph",
+    "pandas",
+    "plotly>=6.1.1",
+    "python-docx",
+    "python-dotenv",
+    "python-multipart",
+    "requests",
+]

@@ -21,6 +21,12 @@ OUTPUT_TYPES = (
     "data_quality",
     "ranking",
     "export",
+    "dashboard",
+    "kpi",
+    "trend",
+    "anomaly",
+    "forecast",
+    "sentiment",
 )
 
 OutputType = Literal[
@@ -44,11 +50,15 @@ class AnalysisState(TypedDict):
 
     Fields are populated progressively as each node executes:
       • data_understanding  → schema_context, df
-      • query_planner       → analysis_plan, output_type
+      • query_refiner_agent → refined_query
+      • router_agent        → analysis_plan, output_type, query_type
       • code_generator      → generated_code, code_type
       • execution_layer     → execution_result | error_message
       • fixer_agent         → generated_code (patched), failed_attempts
-      • insight_agent       → insight_text
+      • root_cause_agent    → diagnostic_results
+      • strategy_agent      → strategy_recommendations
+      • synthesis_agent     → synthesis_text, insight_text
+      • verifier_agent      → verification checks
     """
 
     # ── Set once at upload ───────────────────────────────────────────────────
@@ -57,6 +67,7 @@ class AnalysisState(TypedDict):
 
     # ── Set per query ────────────────────────────────────────────────────────
     user_query: str                      # The user's natural-language question
+    refined_query: Optional[str]         # Cleaned and restructured user query
     output_type: OutputType              # Classified by Query Planner
     analysis_plan: str                   # Plain-language plan from Query Planner
     code_type: CodeType                  # "pandas" or "sql"
@@ -70,5 +81,26 @@ class AnalysisState(TypedDict):
     max_retries: int                     # Cap (default 3)
 
     # ── Final output ─────────────────────────────────────────────────────────
-    insight_text: Optional[str]          # Plain-English explanation from Insight Agent
+    insight_text: Optional[str]          # Plain-English explanation from Insight Agent (or Synthesis)
     fallback_used: bool                  # True if retries exhausted and fallback rendered
+    
+    # ── MSME Specifics ───────────────────────────────────────────────────────
+    query_type: Optional[str]            # diagnostic, prescriptive, comparative, exploratory
+    diagnostic_results: Optional[list]   # Store multiple hypothesis test outcomes
+    strategy_recommendations: Optional[list] # Store scored recommendations
+    synthesis_text: Optional[str]        # Final plain language output, maps to insight_text
+
+
+class DashboardState(TypedDict):
+    """State schema for the dashboard generation pipeline."""
+
+    df: Optional[pd.DataFrame]
+    schema_context: str
+    kpis: Optional[list]
+    charts: Optional[list]
+    anomalies: Optional[list]
+    forecasts: Optional[list]
+    sentiment: Optional[dict]
+    executive_summary: Optional[str]
+    dashboard_explanation: Optional[str]
+    key_actions: Optional[list]

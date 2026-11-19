@@ -17,6 +17,7 @@ export default function ProjectDetail({ project, onBack, onChatSelect, onStartPr
   const [chatToRename, setChatToRename] = useState(null);
   const [renameInput, setRenameInput] = useState('');
   const [, setTimeTrigger] = useState(Date.now());
+  const [deleteConfirmId, setDeleteConfirmId] = useState(null);
 
   // Update times dynamically
   useEffect(() => {
@@ -188,12 +189,13 @@ export default function ProjectDetail({ project, onBack, onChatSelect, onStartPr
   };
 
   return (
-    <motion.div 
-      initial={{ opacity: 0, x: 20 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: -20 }}
-      className="flex flex-col w-full h-full bg-[#FCFCFC] overflow-y-auto px-8 py-10 md:px-24"
-    >
+    <>
+      <motion.div 
+        initial={{ opacity: 0, x: 20 }}
+        animate={{ opacity: 1, x: 0 }}
+        exit={{ opacity: 0, x: -20 }}
+        className="flex flex-col w-full h-full bg-[#FCFCFC] overflow-y-auto px-8 py-10 md:px-24"
+      >
       <div className="max-w-[800px] w-full mx-auto flex flex-col gap-8">
         
         {/* Back Button */}
@@ -370,11 +372,11 @@ export default function ProjectDetail({ project, onBack, onChatSelect, onStartPr
                               <div className="mx-2 my-1 border-t border-[#E9E2D7]" />
                               
                               <button 
-                                onClick={(e) => { e.stopPropagation(); handleDeleteChat(chat.id); }}
-                                className="flex items-center justify-between px-3.5 py-2 text-[14px] text-[#C4342D] hover:bg-[#FEF2F2] transition-colors w-full"
+                                onClick={(e) => { e.stopPropagation(); setDeleteConfirmId(chat.id); setActiveMenuId(null); }}
+                                className="flex items-center justify-between py-2 px-2 mx-1.5 text-[14px] text-[#C4342D] hover:bg-[#D93025] hover:text-white rounded-lg transition-all duration-150 cursor-pointer group/delete"
                               >
-                                <div className="flex items-center gap-3"><Trash2 size={15} strokeWidth={1.5}/> Delete</div>
-                                <span className="text-[#C4342D]/70 text-[12px]">D</span>
+                                <div className="flex items-center gap-3"><Trash2 size={15} strokeWidth={1.5} className="text-[#C4342D] group-hover/delete:text-white transition-colors duration-150"/> Delete</div>
+                                <span className="text-[#8C8275] group-hover/delete:text-white/70 text-[11px] font-medium transition-colors duration-150">D</span>
                               </button>
                             </motion.div>
                           )}
@@ -446,5 +448,48 @@ export default function ProjectDetail({ project, onBack, onChatSelect, onStartPr
         )}
       </AnimatePresence>
     </motion.div>
+
+    {/* Delete Confirmation Modal */}
+    <AnimatePresence>
+      {deleteConfirmId && (
+        <>
+          <motion.div
+            className="fixed inset-0 bg-black/40 z-[2000]"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setDeleteConfirmId(null)}
+          />
+          <motion.div
+            className="fixed z-[2001] top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[400px] bg-white rounded-2xl shadow-[0_16px_70px_rgba(0,0,0,0.15)] p-6"
+            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 10 }}
+            transition={{ duration: 0.15 }}
+          >
+            <h3 className="text-[16px] font-semibold text-[#1a1a1a] mb-1">Delete chat</h3>
+            <p className="text-[14px] text-[#6b6b6b] mb-6">Are you sure you want to delete this chat?</p>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                onClick={() => setDeleteConfirmId(null)}
+                className="px-4 py-2 text-[14px] font-medium text-[#1a1a1a] hover:bg-[#F2F2F2] rounded-lg transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  handleDeleteChat(deleteConfirmId);
+                  setDeleteConfirmId(null);
+                }}
+                className="px-4 py-2 text-[14px] font-medium text-white bg-[#D93025] hover:bg-[#C12B20] rounded-lg transition-colors cursor-pointer"
+              >
+                Delete
+              </button>
+            </div>
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+    </>
   );
 }

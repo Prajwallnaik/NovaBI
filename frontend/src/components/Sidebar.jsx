@@ -5,7 +5,7 @@ import { triggerHaptic } from '../utils/haptics';
 import {
   FileSpreadsheet, ChevronDown, ChevronRight, PanelRight, Database,
   Columns, Rows3, Hash, Type, Calendar, ToggleLeft, Clock, History,
-  Plus, MessageSquare, MessageSquareDashed, Trash2, Trash, BarChart3, Table, AlertTriangle, Pencil, Check, X, Pin, MoreHorizontal, MoreVertical, Search, PanelLeft, SquarePen, Star, EyeOff, SlidersVertical, Archive, Code, Briefcase, Palette, Workflow
+  Plus, MessageSquare, MessageSquareDashed, Trash2, Trash, BarChart3, Table, AlertTriangle, Pencil, Check, X, Pin, MoreHorizontal, MoreVertical, Search, PanelLeft, SquarePen, Star, EyeOff, SlidersVertical, Archive, Code, Briefcase, Palette, Workflow, LayoutDashboard
 } from 'lucide-react';
 import AnimatedCounter from './ui/AnimatedCounter';
 import Tooltip from './ui/Tooltip';
@@ -54,7 +54,9 @@ export default function Sidebar({
   onHistoryItemClick,
   currentView,
   onOpenProjects,
-  onOpenChats
+  onOpenChats,
+  onOpenDashboard,
+  dashboardData,
 }) {
   const [schemaOpen, setSchemaOpen] = useState(true);
   const [editingId, setEditingId] = useState(null);
@@ -66,6 +68,7 @@ export default function Sidebar({
   const [groupBy, setGroupBy] = useState('none');
   const [groupMenuOpen, setGroupMenuOpen] = useState(false);
   const [groupMenuPos, setGroupMenuPos] = useState({ top: 0, left: 0 });
+  const [deleteConfirmId, setDeleteConfirmId] = useState(null);
 
   // Fetch projects when menu opens
   useEffect(() => {
@@ -86,7 +89,11 @@ export default function Sidebar({
       setGroupMenuOpen(false);
     };
     window.addEventListener('click', handleOutsideClick);
-    return () => window.removeEventListener('click', handleOutsideClick);
+    window.addEventListener('scroll', handleOutsideClick, true);
+    return () => {
+      window.removeEventListener('click', handleOutsideClick);
+      window.removeEventListener('scroll', handleOutsideClick, true);
+    };
   }, []);
 
   const groupChatsByDate = (chats) => {
@@ -165,17 +172,15 @@ export default function Sidebar({
       <motion.div
         key={chat.id}
         layout
-        initial={{ opacity: 0, y: 15, scale: 0.95 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.15 } }}
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, transition: { duration: 0.12 } }}
         style={{ zIndex: isMenuOpen ? 999 : 1, position: 'relative' }}
-        whileHover={{ scale: 1.01, x: 3 }}
-        whileTap={{ scale: 0.98 }}
-        transition={{ type: 'spring', stiffness: 400, damping: 25 }}
-        className={`group relative flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors duration-300 ease-out cursor-pointer select-none ${
+        transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+        className={`group relative flex items-center justify-between px-2 py-[7px] rounded-lg text-[13.5px] transition-colors duration-150 ease-out cursor-pointer select-none ${
           isActive
             ? 'bg-[#F2F2F2] text-[#1F1F1F] font-medium'
-            : 'text-[#4A453F] hover:bg-gray-50 hover:text-[#1F1F1F]'
+            : 'text-[#3C3C3C] hover:bg-[#F7F7F7] hover:text-[#1F1F1F]'
         }`}
         onClick={() => {
           if (!isEditing) {
@@ -184,9 +189,14 @@ export default function Sidebar({
           }
         }}
       >
-        {/* Active Accent Bar removed for cleaner look */}
-
-        <div className="flex items-center gap-2 min-w-0 flex-1 pr-1 pl-1">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1 pr-1">
+          {chat.dashboardData ? (
+            <LayoutDashboard size={13} className={isActive ? 'text-[#1F1F1F] flex-shrink-0' : 'text-[#8C8275] flex-shrink-0'} />
+          ) : (
+            <div className={`w-[7px] h-[7px] rounded-full flex-shrink-0 border ${
+              isActive ? 'border-[#8C8275]' : 'border-[#C4BFBA]'
+            }`} />
+          )}
           {isEditing ? (
             <input
               type="text"
@@ -199,10 +209,10 @@ export default function Sidebar({
               onBlur={() => handleSaveRename(chat.id)}
               autoFocus
               onClick={(e) => e.stopPropagation()}
-              className="bg-white border border-[#B89B73] rounded-lg px-2 py-1 text-xs text-[#1F1F1F] outline-none w-full shadow-inner transition-all duration-200"
+              className="bg-white border border-[#B89B73] rounded-lg px-2 py-1 text-[13.5px] text-[#1F1F1F] outline-none w-full shadow-inner transition-all duration-200"
             />
           ) : (
-            <span className="truncate flex-1 text-xs font-medium text-[#1F1F1F] transition-colors duration-200 w-full block" title={stripEmojis(chat.title)}>
+            <span className="truncate flex-1 text-[13.5px] font-normal text-inherit transition-colors duration-150 w-full block" title={stripEmojis(chat.title)}>
               {stripEmojis(chat.title)}
             </span>
           )}
@@ -355,17 +365,17 @@ export default function Sidebar({
                     <button 
                       onClick={(e) => {
                         e.stopPropagation();
-                        triggerHaptic('error');
-                        onDeleteChat?.(chat.id);
+                        triggerHaptic('light');
+                        setDeleteConfirmId(chat.id);
                         setActiveMenuId(null);
                       }}
-                      className="w-full flex items-center justify-between px-3.5 py-1.5 text-[14.5px] font-normal text-[#B94747] hover:bg-red-50 transition-colors cursor-pointer"
+                      className="flex items-center justify-between py-1.5 px-2 mx-1.5 text-[14.5px] font-normal text-[#B94747] hover:bg-[#D93025] hover:text-white rounded-lg transition-all duration-150 cursor-pointer group/delete"
                     >
                       <div className="flex items-center gap-3">
-                        <Trash size={16} className="text-[#B94747]" />
+                        <Trash size={16} className="text-[#B94747] group-hover/delete:text-white transition-colors duration-150" />
                         <span>Delete</span>
                       </div>
-                      <span className="text-[#8C8275] text-[11px] font-medium">D</span>
+                      <span className="text-[#8C8275] group-hover/delete:text-white/70 text-[11px] font-medium transition-colors duration-150">D</span>
                     </button>
                   </motion.div>
                 )}
@@ -456,6 +466,20 @@ export default function Sidebar({
             </div>
             New chat
           </button>
+
+          {(session || dashboardData) && (
+            <button
+              onClick={() => { triggerHaptic('light'); onOpenDashboard?.(); }}
+              className={`flex items-center gap-2.5 px-2 py-1.5 text-[13px] font-medium rounded-lg transition-colors w-full mt-1 cursor-pointer ${
+                currentView === 'dashboard' ? 'bg-[#F2F2F2] text-[#1F1F1F]' : 'text-[#1F1F1F] hover:bg-[#F2F2F2]'
+              }`}
+            >
+              <div className="flex items-center justify-center w-[22px] h-[22px] text-[#4A453F]">
+                <LayoutDashboard size={14} strokeWidth={1.5} />
+              </div>
+              Dashboard
+            </button>
+          )}
           
           <button 
             onClick={() => { triggerHaptic('light'); onOpenProjects?.(); }}
@@ -491,23 +515,29 @@ export default function Sidebar({
 
               {/* Unpinned / Recent Subheader & List */}
               {unpinnedChats.length > 0 && (
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between text-[12.5px] font-normal text-[#8C8275] px-2 pt-2 pb-1 select-none">
-                    <span>Recents</span>
-                    <Tooltip content="Group by" position="top-end">
-                      <button 
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          triggerHaptic('light');
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          setGroupMenuPos({ top: rect.bottom + 4, left: rect.right - 140 });
-                          setGroupMenuOpen(!groupMenuOpen);
-                        }}
-                        className={`transition-colors cursor-pointer rounded-md p-0.5 ${groupMenuOpen ? 'bg-[#EAE5DC] text-[#1F1F1F]' : 'text-[#8C8275] hover:text-[#1F1F1F] hover:bg-gray-100'}`}
-                      >
-                        <SlidersVertical size={14} strokeWidth={1.5} />
-                      </button>
-                    </Tooltip>
+                <div className="flex flex-col gap-0.5">
+                  <div className="flex items-center justify-between text-[13px] font-normal text-[#8C8275] px-2 pt-2 pb-1.5 select-none">
+                    <div className="flex items-center gap-1 cursor-pointer hover:text-[#6B6560] transition-colors">
+                      <span>Chats and tasks</span>
+                      <ChevronDown size={13} strokeWidth={1.8} />
+                    </div>
+                    <div className="flex items-center gap-0.5">
+                      <Tooltip content={groupMenuOpen ? '' : 'Group by'} position="bottom-end">
+                        <button 
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            triggerHaptic('light');
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            setGroupMenuPos({ top: rect.bottom + 4, left: rect.right - 140 });
+                            setGroupMenuOpen(!groupMenuOpen);
+                          }}
+                          aria-label="Group by"
+                          className={`w-6 h-6 flex items-center justify-center transition-colors cursor-pointer rounded-md ${groupMenuOpen ? 'bg-[#EAE5DC] text-[#1F1F1F]' : 'text-[#8C8275] hover:text-[#1F1F1F] hover:bg-[#F2F2F2]'}`}
+                        >
+                          <SlidersVertical size={14} strokeWidth={1.5} />
+                        </button>
+                      </Tooltip>
+                    </div>
                   </div>
                   
                   <div className="flex flex-col gap-1 pr-1 overflow-visible">
@@ -679,6 +709,17 @@ export default function Sidebar({
         </div>
 
         <div className="flex flex-col gap-1 items-center w-full mt-4 flex-1">
+          {(session || dashboardData) && (
+            <Tooltip content="Dashboard" position="right">
+              <button
+                onClick={() => { triggerHaptic('light'); onOpenDashboard?.(); }}
+                className={`w-10 h-10 flex items-center justify-center rounded-[14px] transition-colors cursor-pointer ${currentView === 'dashboard' ? 'bg-[#EAE5DC] text-[#1F1F1F]' : 'text-[#68625B] hover:text-[#1F1F1F] hover:bg-[#F2F2F2]'}`}
+              >
+                <LayoutDashboard size={18} strokeWidth={1.5} />
+              </button>
+            </Tooltip>
+          )}
+
           <Tooltip content="Projects" position="right">
             <button
               onClick={() => { triggerHaptic('light'); onOpenProjects?.(); }}
@@ -689,6 +730,54 @@ export default function Sidebar({
           </Tooltip>
         </div>
       </aside>
+      {/* Delete Confirmation Modal */}
+      {createPortal(
+        <AnimatePresence>
+          {deleteConfirmId && (
+            <>
+              <motion.div
+                className="fixed inset-0 bg-black/40 z-[2000]"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setDeleteConfirmId(null)}
+              />
+              <motion.div
+                className="fixed z-[2001] top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[400px] bg-white rounded-2xl shadow-[0_16px_70px_rgba(0,0,0,0.15)] p-6"
+                initial={{ opacity: 0, scale: 0.95, y: 10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: 10 }}
+                transition={{ duration: 0.15 }}
+              >
+                <h3 className="text-[16px] font-semibold text-[#1a1a1a] mb-1">Delete chat</h3>
+                <p className="text-[14px] text-[#6b6b6b] mb-6">Are you sure you want to delete this chat?</p>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setDeleteConfirmId(null);
+                    }}
+                    className="px-4 py-2 text-[14px] font-medium text-[#1a1a1a] hover:bg-[#F2F2F2] rounded-lg transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={() => {
+                      triggerHaptic('error');
+                      onDeleteChat?.(deleteConfirmId);
+                      setDeleteConfirmId(null);
+                    }}
+                    className="px-4 py-2 text-[14px] font-medium text-white bg-[#D93025] hover:bg-[#C12B20] rounded-lg transition-colors cursor-pointer"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>,
+        document.body
+      )}
     </>
   );
 }

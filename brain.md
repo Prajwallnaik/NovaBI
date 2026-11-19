@@ -1,287 +1,240 @@
-# Multi-Agent Data Analyst — Build Document (brain.md)
+# BRAIN.md — MSME Multi-Agent Business Insights System
+
+> This file is the single source of truth for the project. Feed it to the AI IDE
+> (Antigravity) as persistent context so every generated file, agent, and decision
+> stays consistent with this spec. Update this file as the project evolves —
+> it should always reflect the current, real state of the system, not the aspirational one.
+
+---
 
 ## 1. Project Overview
 
-**Name:** Multi-Agent Data Analyst
+**Name:** MSME Business Insights Agent (working title)
 
-**One-line description:** A multi-agent system that lets a user upload a small-to-medium CSV dataset and ask natural-language questions about it. Instead of a single LLM call doing everything, specialized agents handle planning, code generation, execution, error-fixing, and explanation — orchestrated as a LangGraph pipeline.
+**One-liner:** A multi-agent system that lets MSME (Micro, Small & Medium Enterprise)
+owners upload raw business data (sales, expenses, inventory) and ask natural-language
+questions about their business — and get back grounded, visual, actionable answers
+instead of raw spreadsheets.
 
-**Scope (explicit):**
-- Small-to-medium CSV files only (roughly up to a few hundred MB, whatever comfortably fits in local RAM via pandas).
-- NOT a big-data / distributed system. No Spark, no Dask, no DuckDB required for v1.
-- Single dataset per session (no multi-file joins in v1, can be a future extension).
+**Problem it solves:** MSME owners have data (POS exports, Excel sheets, accounting
+tool exports) but no analyst on staff to interpret it. They can't answer "why did Q2
+sales drop" or "what should I fix" without hiring someone. This system acts as that
+analyst.
 
-**Why this project (portfolio positioning):**
-- Demonstrates agentic system design (multi-agent orchestration, not a single prompt wrapper).
-- Demonstrates self-correcting systems (error-aware retry loops).
-- Demonstrates practical engineering tradeoffs (token efficiency, sandboxing, graceful fallback).
-- Reuses and extends patterns from prior projects: LangGraph multi-agent pattern (from MLOps Copilot), OpenRouter free-tier model usage (from PR Review Assistant / DocuMind), RAG/embeddings background (from Study Assistant) — this project is code-generation-and-execution focused rather than retrieval focused.
+**Target user:** Non-technical small business owner. Assume zero data/analytics
+background. Every output must be understandable without jargon.
+
+**Core promise to the user:** Not just "here's a chart" — but *why* something
+happened, *how confident* we are in that explanation, and *what to do about it*,
+in plain language.
 
 ---
 
-## 2. Tech Stack
+## 2. Example Queries the System Must Handle
+
+- "Why did Q2 sales decrease?"
+- "What mistakes caused Q3 sales to dip compared to the previous quarter?"
+- "What strategies can I apply to increase sales?"
+- "Show me the trend for [product/region] over the last 6 months."
+- "Which product/region is underperforming?"
+- Follow-ups: "What about region-wise?" / "Why did that happen?" (context-aware,
+  no re-upload needed)
+
+Query types to classify and route on: **diagnostic** (why), **prescriptive**
+(what should I do), **comparative** (X vs Y), **exploratory** (show me trends).
+
+---
+
+## 3. Non-Negotiable Design Principles
+
+These are the rules that separate this from a toy LLM-wrapper demo. Every agent
+must respect them.
+
+1. **Grounding — no hallucinated numbers.** No agent may state a figure it did not
+   receive from actual code execution on the uploaded data. Numbers flow
+   *data → sandboxed code → structured JSON → LLM narration*. Never the reverse.
+2. **Deterministic math, not LLM guesswork.** Any decomposition (price vs volume
+   vs mix effect, % change, contribution ranking) is computed in pandas/code.
+   The LLM's job is to *narrate* the result, never to derive it.
+3. **Confidence gating.** Any causal claim built on a small sample or thin data
+   must be flagged or suppressed — not stated as fact. Seasonality must be
+   checked before anything is called an "anomaly."
+4. **Multi-hypothesis reasoning.** For diagnostic queries, generate 2–3 competing
+   explanations, test each with code, rank by evidence — don't anchor on the
+   first plausible story.
+5. **Recommendations must cite the specific number that motivated them.** No
+   generic "increase marketing spend" — every suggestion ties back to a finding.
+6. **Plain-language output.** Final answers go through a jargon-stripping pass.
+   No "YoY," "mix effect," "churn" without explanation, unless the user has shown
+   technical fluency.
+7. **Verify before showing.** A final check compares the synthesized answer
+   against the raw computed numbers before it reaches the user.
+
+---
+
+## 4. Agent Architecture
+
+Built as a graph (LangGraph), not a strict linear pipeline — conditional edges
+let simple queries skip expensive steps.
+
+### 4.1 Ingestion & Profiling Agent
+- Parses uploaded CSV/Excel (multi-sheet aware) via pandas.
+- Detects schema: date columns, revenue, quantity, region, product/category, cost.
+- Builds a compact **"data card"** (column types, date range, granularity, missing
+  values, row count) — passed to every downstream agent instead of raw data, to
+  save tokens.
+- Flags data quality issues immediately (e.g., missing months) — this alone is
+  often the real answer to "why does this look off."
+- **Caches** the profiling result per session; never re-profiled on every query.
+
+### 4.2 Router / Query Understanding Agent
+- Classifies incoming NL query → {diagnostic, prescriptive, comparative, exploratory}.
+- Resolves follow-up queries against session/conversation state ("what about
+  region-wise?" → inherits prior query's metric + time window).
+- Decides which downstream agents to invoke (conditional graph edges).
+
+### 4.3 Analysis / Code-Gen Agent
+- Generates pandas code to answer the specific data question (group-by, % change,
+  breakdowns by dimension).
+- Executes in a **sandboxed environment** (reuse pattern from prior Multi-Agent
+  Data Analyst project).
+- Hands off to the **Fixer Agent** (self-correcting) on execution failure —
+  reuse existing self-correction loop rather than rebuilding.
+- Output: structured JSON of computed results only — no prose.
+
+### 4.4 Root-Cause / Diagnostic Agent
+- Consumes structured results from 4.3.
+- Runs/orchestrates deterministic decomposition (price vs volume vs mix,
+  contribution-by-segment ranking).
+- Generates 2–3 candidate hypotheses, requests code to test each from the
+  Analysis Agent, ranks by evidence strength.
+- Runs a basic seasonality/baseline check before calling anything anomalous.
+- Applies a confidence threshold — low-confidence claims are caveated or dropped.
+
+### 4.5 Strategy / Recommendation Agent
+- Takes the ranked diagnosis and produces prioritized, specific recommendations.
+- Each recommendation must reference the exact finding it's responding to.
+- Scores each recommendation on effort (low/med/high) and impact (low/med/high)
+  so the user knows what to act on first.
+
+### 4.6 Visualization Agent
+- Generates chart specs from the Analysis Agent's computed results (not raw data).
+- Chart type selection logic:
+  - Root-cause decomposition → **waterfall chart**
+  - Trend over time → line chart
+  - Category/region comparison → bar chart
+  - Distribution → histogram/box plot (only if relevant to query)
+- Plotly preferred (interactive, embeds cleanly in frontend).
+
+### 4.7 Verifier / Critic Agent
+- Re-checks the draft synthesis against the raw computed JSON before release.
+- Rejects/flags any claim not traceable to a computed number.
+- This is the agent most responsible for user trust — do not skip in MVP.
+
+### 4.8 Synthesis Agent
+- Merges narrative + chart + recommendations into one cohesive, plain-language
+  answer.
+- Applies progressive disclosure: leads with plain-English answer + one chart;
+  full breakdown available on expand, not dumped all at once.
+- Applies jargon-stripping pass.
+
+### Orchestration graph (conditional)
+
+```
+Ingestion → Router ─┬─(diagnostic)──→ Analysis → RootCause ─┐
+                     ├─(comparative)─→ Analysis ─────────────┤
+                     ├─(prescriptive)→ Analysis → RootCause ─┤→ Strategy → Visualization → Verifier → Synthesis
+                     └─(exploratory)─→ Analysis ─────────────┘   (skip Strategy if not prescriptive)
+```
+
+---
+
+## 5. Tech Stack
 
 | Layer | Choice | Notes |
 |---|---|---|
-| Orchestration | LangGraph | State graph with conditional edges for retry/fix loop |
-| LLM Provider | OpenRouter (free-tier) | Primary: Qwen (qwen/qwen3-235b-a22b:free), Fallback: Llama free-tier model |
-| Data processing | Pandas | Primary execution engine, in-memory |
-| UI | Streamlit | File upload, chat-style query input, dynamic result rendering |
-| Storage | SQLite | Logs queries, generated code, errors, retry counts for later analysis |
-| Charting | Plotly (primary), fallback to Matplotlib if needed | Plotly preferred for Streamlit interactivity |
-| Code execution | Python `exec()` in a sandboxed namespace | Restricted builtins, no file/network/import access beyond whitelisted modules |
-
-**Explicitly out of scope for v1:** DuckDB, Spark, Dask, distributed processing, multi-GB+ files.
-
----
-
-## 3. Agent Architecture (LangGraph Nodes)
-
-```
-Upload CSV
-    |
-    v
-[1. Data Understanding Agent]  (no LLM call — pure pandas)
-    |
-    v
-[2. Query Planner Agent]  (LLM call — classifies intent + output_type)
-    |
-    v
-[3. Code Generation Agent]  (LLM call — writes pandas/SQL code as text)
-    |
-    v
-[4. Execution Layer]  (pure Python — exec() the code, sandboxed)
-    |
-    +--- success --> [6. Insight/Explainer Agent] --> Render in Streamlit
-    |
-    +--- error ----> [5. Fixer Agent]  (LLM call — unified fixer for all code types)
-                         |
-                         +--- retry (max 2-3x) --> back to [4. Execution Layer]
-                         |
-                         +--- exhausted retries --> Fallback (raw table / friendly error message)
-```
-
-### Node Details
-
-**1. Data Understanding Agent** (no LLM call)
-- Loads CSV via pandas locally.
-- Extracts: column names, dtypes, shape, `df.head(3)`, `df.describe()` summary, null counts.
-- Output: a compact `schema_context` string (must stay small — this is what gets sent to the LLM instead of raw data).
-
-**2. Query Planner Agent** (LLM call)
-- Input: user's natural language question + `schema_context`.
-- Output (structured JSON): analysis plan (steps in plain terms) + `output_type` classification.
-- `output_type` must be one of the 10 types defined in Section 4.
-
-**3. Code Generation Agent** (LLM call)
-- Input: the plan + `output_type` + `schema_context`.
-- Output: raw pandas (or SQL, if using SQLite table) code as text. No execution here — just code generation.
-- Must never fabricate column names not present in `schema_context`.
-
-**4. Execution Layer** (no LLM call — pure Python)
-- Executes generated code inside a sandboxed `exec()` call.
-- Sandbox restrictions: whitelist only `pandas`, `numpy`, `plotly.express` in the exec namespace; disallow `import`, `open`, `os`, `sys`, `eval`, network access.
-- Wrapped in `try/except`, capturing specific exception types (`KeyError`, `TypeError`, `ValueError`, SQL syntax errors) with context-rich messages.
-- On success: routes `execution_result` to the Insight Agent and to the Streamlit renderer based on `output_type`.
-- On failure: routes `error_message` + `failed_code` + `attempt_number` to the Fixer Agent.
-
-**5. Fixer Agent** (LLM call — unified, single agent for all code types)
-- Input: `{ code_type: "pandas" | "sql", failed_code, error_message, schema_context, attempt_number }`
-- One prompt template handles pandas, SQL, and numpy-related errors — parameterized by `code_type`, not three separate agents.
-- Output: corrected code.
-- Retry cap: 2–3 attempts. Each retry includes the full history of prior failed attempts + their errors (so the LLM doesn't repeat the same mistake).
-- If retries exhausted: return a fallback signal — execution layer falls back to showing the raw filtered/grouped table (if possible) or a friendly "couldn't complete this analysis" message, and logs the failure to SQLite.
-
-**6. Insight/Explainer Agent** (LLM call)
-- Input: ONLY the small `execution_result` (a table with a few rows, or a scalar/summary stat) — never the raw dataset.
-- Output: a 1–3 sentence plain-English explanation of the result.
-- Runs for all output types, not just visualizations (e.g., for retrieval: "Found 12 employees earning above ₹40,000").
+| Orchestration | LangGraph | matches prior project experience |
+| LLM | Free-tier OpenRouter models | route cheap/fast model for classification+synthesis, strongest free model for code-gen + root-cause reasoning |
+| Code execution | Sandboxed pandas execution | reuse existing sandbox from Multi-Agent Data Analyst project |
+| Charts | Plotly | interactive, exports cleanly to frontend |
+| Frontend | Streamlit (MVP) → React (portfolio-polish pass later) | Streamlit first for speed |
+| Data upload | CSV + multi-sheet Excel | real MSME data is messy Excel, not clean CSV |
+| Session/state storage | In-memory/session for MVP; SQLite if persistence needed | |
+| Export | PDF/report export of insights | MSME owners want to share with a partner/accountant |
 
 ---
 
-## 4. Output Types (Execution Layer must support all 10)
+## 6. Evaluation Harness (build this early, not last)
 
-The Query Planner Agent classifies each user question into exactly one of these:
+Without this, there's no way to know if the system is actually good — this is
+what elevates the project beyond a demo.
 
-| `output_type` | Example Query | Code Pattern | Streamlit Rendering |
-|---|---|---|---|
-| `retrieval` | "Employees with salary more than 40000" | `df[df['salary'] > 40000]` | `st.dataframe(result)` |
-| `aggregation` | "Total sales by region" | `df.groupby('region')['sales'].sum()` | `st.dataframe(result)` |
-| `visualization` | "Region-wise sales chart" | `px.bar(...)` | `st.plotly_chart(fig)` |
-| `trend` | "Sales over months" | `df.groupby('month')['sales'].sum()` + line chart | `st.line_chart(result)` |
-| `statistical_summary` | "Stats on salary column" | `df['salary'].describe()` | `st.dataframe(result)` |
-| `correlation` | "Relation between experience and salary" | `df[['experience','salary']].corr()` | `st.dataframe(result)` or heatmap via `px.imshow` |
-| `comparison` | "Compare avg salary between departments" | `df.groupby('dept')['salary'].mean()` | `st.dataframe(result)` or grouped bar chart |
-| `data_quality` | "Any missing values?" | `df.isnull().sum()`, `df.duplicated().sum()` | `st.dataframe(result)` + `st.warning()` if issues found |
-| `ranking` | "Top 5 highest paid employees" | `df.nlargest(5, 'salary')` | `st.dataframe(result)` |
-| `export` | "Give me this filtered data as a file" | Same as retrieval + `df.to_csv()` | `st.download_button(...)` |
-
-**Rendering dispatch logic (Streamlit):**
-```python
-if output_type in ["retrieval", "aggregation", "ranking", "comparison", "statistical_summary", "correlation", "data_quality"]:
-    st.dataframe(execution_result)
-    if output_type == "data_quality" and execution_result.sum() > 0:
-        st.warning("Missing values or duplicates detected")
-elif output_type == "visualization":
-    st.plotly_chart(execution_result)
-elif output_type == "trend":
-    st.line_chart(execution_result)
-elif output_type == "export":
-    st.download_button("Download CSV", data=execution_result.to_csv(index=False), file_name="result.csv")
-```
+- Build **synthetic MSME datasets with known, injected causes** (e.g., inject a
+  deliberate price cut causing a Q2 revenue drop) and verify the system correctly
+  identifies the injected cause.
+- This becomes the regression suite for prompt/agent iteration.
+- Score every run on two axes (LLM-as-judge rubric is fine to start):
+  - **Groundedness** — does every claim map to a computed number?
+  - **Actionability** — is the recommendation specific vs generic boilerplate?
 
 ---
 
-## 5. State Schema
+## 7. Feature Roadmap
 
-```python
-from typing import TypedDict, Literal, Optional, Any
+### MVP (build first)
+- [ ] File upload (CSV, single-sheet Excel)
+- [ ] Ingestion & Profiling Agent + data card
+- [ ] Router Agent (query classification)
+- [ ] Analysis/Code-Gen Agent + Fixer Agent (sandboxed execution)
+- [ ] Root-Cause Agent (deterministic decomposition, single hypothesis first)
+- [ ] Strategy Agent (basic, number-grounded recommendations)
+- [ ] Visualization Agent (line + bar charts minimum)
+- [ ] Synthesis Agent (plain-language final answer)
+- [ ] Streamlit frontend
 
-class AnalysisState(TypedDict):
-    schema_context: str          # column names, dtypes, sample rows, describe() summary
-    user_query: str
-    output_type: Literal[
-        "retrieval", "aggregation", "visualization", "trend",
-        "statistical_summary", "correlation", "comparison",
-        "data_quality", "ranking", "export"
-    ]
-    analysis_plan: str           # plain-language plan from Query Planner
-    code_type: Literal["pandas", "sql"]
-    generated_code: str
-    execution_result: Optional[Any]   # DataFrame, Series, scalar, or Plotly figure
-    error_message: Optional[str]
-    failed_attempts: list[dict]  # history of {code, error} pairs for retry context
-    retry_count: int
-    max_retries: int             # default 2-3
-    insight_text: Optional[str]
-    fallback_used: bool
-```
+### V2 (quality/trust layer)
+- [ ] Verifier/Critic Agent
+- [ ] Multi-hypothesis root-cause reasoning
+- [ ] Confidence gating + seasonality checks
+- [ ] Effort/impact scoring on recommendations
+- [ ] Follow-up query memory (conversation state)
+- [ ] Evaluation harness with synthetic datasets
 
----
-
-## 6. Sandboxed Execution — Security Requirements (Non-Negotiable)
-
-Since generated code runs via `exec()`, the following are mandatory:
-- Restrict the exec namespace to only: `pandas as pd`, `numpy as np`, `plotly.express as px`, and the loaded `df`.
-- Do NOT expose `__builtins__` fully — provide a minimal safe builtins dict (no `open`, `eval`, `exec`, `__import__`, `os`, `sys`, `subprocess`).
-- No network access from within executed code.
-- No file writes except the explicit `export` output_type path (and even then, write to a controlled temp location, not arbitrary paths).
-- Set a max execution timeout (e.g., 5–10 seconds) to prevent runaway loops in generated code.
-- Cap dataset size on upload (e.g., reject or warn above ~200MB) since this is explicitly a small-to-medium CSV tool.
+### V3 (polish/portfolio)
+- [ ] Multi-sheet Excel support
+- [ ] PDF/report export
+- [ ] Waterfall chart for root-cause decomposition
+- [ ] Progressive disclosure UI (plain answer → expandable detail)
+- [ ] React frontend
+- [ ] Benchmarking against generic industry/seasonal norms
+- [ ] Cost optimization: model routing by query complexity
 
 ---
 
-## 7. Error Handling Reference (for Fixer Agent context)
+## 8. Explicit Non-Goals (for MVP)
 
-| Error Type | Typical Cause | Context to Send Back |
-|---|---|---|
-| `KeyError` | Wrong/hallucinated column name | Full list of actual column names |
-| `TypeError` | Operation on wrong dtype (e.g., summing strings) | Column dtypes dict |
-| `ValueError` | Bad conversion, shape mismatch, empty groupby result | Relevant shapes/values involved |
-| SQL syntax error | Malformed query, wrong table/column name | Table schema as `CREATE TABLE` statement |
-| Empty result (no exception) | Over-restrictive filter | Not an error — check `if result.empty` before rendering; ask user to rephrase instead of retrying code |
-
-**Fixer Agent prompt structure (single unified template):**
-```
-You are a code-fixing agent for a data analysis tool.
-code_type: {code_type}
-The following code failed:
-{failed_code}
-
-Error message:
-{error_message}
-
-Schema context:
-{schema_context}
-
-Previous failed attempts (if any):
-{failed_attempts}
-
-Fix the code. Return only the corrected {code_type} code, no explanation.
-```
+- Not a general-purpose BI tool — scoped to the query types in Section 2.
+- Not doing real industry benchmarking with external data sources initially —
+  heuristic-based only, clearly labeled as such.
+- Not building auth/multi-tenant infra for MVP — single-session, local use is fine.
+- Not optimizing for datasets beyond typical MSME scale (assume thousands, not
+  millions, of rows).
 
 ---
 
-## 8. Token Efficiency Rules (Must Follow)
+## 9. Open Decisions (fill in as the project develops)
 
-- NEVER send the full CSV/dataframe to the LLM at any stage.
-- Only send: schema (column names + dtypes), `df.head(3)`, and small aggregate stats as context.
-- Only send `execution_result` (small table/scalar) to the Insight Agent — never the raw dataset.
-- Cap `schema_context` string length; if the CSV has many columns, consider only including columns semantically relevant to the query (optional optimization).
-
----
-
-## 9. File Structure
-
-```
-multi-agent-data-analyst/
-├── app.py                      # Streamlit entry point
-├── orchestrator/
-│   ├── graph.py                 # LangGraph definition, node wiring
-│   ├── state.py                  # AnalysisState TypedDict
-│   ├── nodes/
-│   │   ├── data_understanding.py
-│   │   ├── query_planner.py
-│   │   ├── code_generator.py
-│   │   ├── execution_layer.py
-│   │   ├── fixer_agent.py
-│   │   └── insight_agent.py
-├── sandbox/
-│   └── safe_exec.py              # sandboxed exec() wrapper with restricted builtins + timeout
-├── llm/
-│   └── openrouter_client.py      # OpenRouter API wrapper with model fallback (Qwen -> Llama)
-├── db/
-│   ├── models.py                  # SQLite schema (queries, code, errors, retry logs)
-│   └── db.py                       # SQLite connection + helper functions
-├── prompts/
-│   ├── query_planner_prompt.md
-│   ├── code_generator_prompt.md
-│   ├── fixer_agent_prompt.md
-│   └── insight_agent_prompt.md
-├── requirements.txt
-└── README.md
-```
+- [ ] Exact OpenRouter models to use per agent (cheap vs strong split)
+- [ ] Sandbox execution method (subprocess? restricted exec? existing pattern from prior project?)
+- [ ] Session state mechanism (Streamlit session_state vs SQLite)
+- [ ] Confidence threshold value for gating claims
+- [ ] Chart library finalization (Plotly assumed, confirm no frontend conflicts)
 
 ---
 
-## 10. Ordered Build Sequence (for AI IDE / Antigravity / Cursor)
+## 10. Context: Prior Related Work
 
-1. Set up project structure and `requirements.txt` (streamlit, pandas, langgraph, langchain-core, plotly, requests, python-dotenv).
-2. Build `llm/openrouter_client.py` — OpenRouter API wrapper with primary/fallback model logic.
-3. Build `db/models.py` + `db/db.py` — SQLite schema for logging queries, code, errors, retries.
-4. Build `sandbox/safe_exec.py` — sandboxed exec wrapper with restricted builtins + timeout.
-5. Build `orchestrator/state.py` — the `AnalysisState` TypedDict.
-6. Build `orchestrator/nodes/data_understanding.py` — CSV loading + schema extraction (no LLM).
-7. Build `prompts/query_planner_prompt.md` and `orchestrator/nodes/query_planner.py`.
-8. Build `prompts/code_generator_prompt.md` and `orchestrator/nodes/code_generator.py`.
-9. Build `orchestrator/nodes/execution_layer.py` — uses `safe_exec.py`, routes success/error.
-10. Build `prompts/fixer_agent_prompt.md` and `orchestrator/nodes/fixer_agent.py` — unified fixer.
-11. Build `prompts/insight_agent_prompt.md` and `orchestrator/nodes/insight_agent.py`.
-12. Build `orchestrator/graph.py` — wire all nodes into a LangGraph StateGraph with conditional edges (execution -> success -> insight; execution -> error -> fixer -> retry execution; retries exhausted -> fallback).
-13. Build `app.py` — Streamlit UI: file upload, query input box, output_type-based rendering dispatch (Section 4), expandable "Show generated code" section, download button for export type.
-14. Add fallback rendering logic in `app.py` for exhausted-retry cases (raw table + friendly message).
-15. Add dataset size guard on upload (warn/reject above threshold, e.g., 200MB).
-16. Test each `output_type` individually with sample datasets (e.g., employee salary CSV, sales CSV).
-17. Test error-recovery loop deliberately (e.g., ask a question referencing a non-existent column) to confirm Fixer Agent + retry loop works end-to-end.
-18. Write README.md with setup instructions, architecture diagram, and example queries per output_type.
-
----
-
-## 11. Example Queries to Test Each Output Type
-
-- retrieval: "Show employees with salary more than 40000"
-- aggregation: "Total sales by region"
-- visualization: "Show a bar chart of sales by region"
-- trend: "How did sales change over the months?"
-- statistical_summary: "Give me statistics on the salary column"
-- correlation: "Is there a relationship between experience and salary?"
-- comparison: "Compare average salary between departments"
-- data_quality: "Are there any missing values in this dataset?"
-- ranking: "Top 5 highest paid employees"
-- export: "Give me the filtered data as a downloadable file"
-
----
-
-## 12. Resume-Ready Summary Line
-
-"Designed and built a multi-agent data analysis system (LangGraph) for small-to-medium CSV datasets, handling 10 distinct query intents (retrieval, aggregation, trend, correlation, data quality, ranking, etc.) via an LLM-based intent classifier, self-correcting code generation with error-context retry loops, a unified fixer agent for pandas/SQL errors, and sandboxed code execution — built on free-tier LLMs via OpenRouter."
+This project builds directly on the **Multi-Agent Data Analyst** project
+(LangGraph, free-tier OpenRouter, sandboxed code execution, self-correcting
+Fixer Agent) — reuse that architecture and code patterns rather than starting
+from scratch, particularly the sandbox and Fixer Agent logic.
